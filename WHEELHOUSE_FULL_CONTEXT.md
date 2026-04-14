@@ -4,7 +4,7 @@
 
 An autonomous options trading bot that runs The Wheel strategy on Public.com. It sells cash-secured puts and covered calls on a curated watchlist of stocks, manages positions through expiration or early close, and handles assignments automatically. It includes a full web dashboard, backtesting engine, and integrates with a voice assistant (Jarvis).
 
-**Owner:** Dean Ahrens, Wheelhouse Capital LLC
+**Owner:** Wheelhouse Capital LLC (@WheelieInvestor)
 **Repo:** github.com/wheelieinvestor/wheelhouse-premium-seller (private)
 **Stack:** Python, Flask, Chart.js, TradingView (embedded), Public.com API
 
