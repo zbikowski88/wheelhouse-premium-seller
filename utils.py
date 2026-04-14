@@ -131,7 +131,7 @@ def calculate_premium_return(bid: float, strike: float, current_price: float, op
     return premium / capital_at_risk
 
 
-# US market holidays (NYSE/NASDAQ). Covers 2025-2027.
+# US market holidays (NYSE/NASDAQ). Covers 2025-2028.
 # Updated annually — add new years as needed.
 _MARKET_HOLIDAYS = {
     # 2025
@@ -149,6 +149,10 @@ _MARKET_HOLIDAYS = {
     date(2027, 3, 26), date(2027, 5, 31), date(2027, 6, 18),
     date(2027, 7, 5), date(2027, 9, 6), date(2027, 11, 25),
     date(2027, 12, 24),
+    # 2028
+    date(2028, 1, 17), date(2028, 2, 21), date(2028, 4, 14),
+    date(2028, 5, 29), date(2028, 6, 19), date(2028, 7, 4),
+    date(2028, 9, 4), date(2028, 11, 23), date(2028, 12, 25),
 }
 
 
