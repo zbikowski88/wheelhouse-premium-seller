@@ -1,0 +1,1068 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wheelhouse — Premium Seller</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+</head>
+<body>
+<div class="shell">
+
+    <header class="header">
+        <div class="header-left">
+            <h1>Wheelhouse <span class="subtle">Premium Seller</span></h1>
+        </div>
+        <div class="header-right">
+            <span class="badge {{ 'badge-paper' if m.mode == 'PAPER' else 'badge-live' }}">
+                <span class="dot {{ 'dot-amber dot-pulse' if m.mode == 'PAPER' else 'dot-red dot-pulse' }}"></span>
+                {{ m.mode }}
+            </span>
+            <span class="badge {{ 'badge-open' if m.market_open else 'badge-closed' }}">
+                <span class="dot {{ 'dot-green dot-pulse' if m.market_open else 'dot-gray' }}"></span>
+                MKT {{ 'OPEN' if m.market_open else 'CLOSED' }}
+            </span>
+            {% if m.drawdown_paused %}
+            <span class="badge" style="color:var(--red);background:var(--red-bg);border-color:rgba(220,38,38,0.15)">
+                <span class="dot dot-red dot-pulse"></span>
+                PAUSED
+            </span>
+            {% endif %}
+            <span class="timestamp">{{ m.now }}</span>
+        </div>
+    </header>
+
+    <div class="tabs">
+        <div class="tab active" data-tab="overview">Overview</div>
+        <div class="tab" data-tab="charts">Charts</div>
+        <div class="tab" data-tab="options">Options</div>
+        <div class="tab" data-tab="positions">Positions</div>
+        <div class="tab" data-tab="history">Trade History</div>
+        <div class="tab" data-tab="backtest">Backtest</div>
+        <div class="tab" data-tab="logs">Bot Logs</div>
+        <div class="tab" data-tab="settings">Settings</div>
+    </div>
+
+    <!-- ── Overview ──────────────────────────────────────── -->
+    <div class="tab-content active" id="tab-overview">
+
+        <div class="cards">
+            <div class="card">
+                <div class="card-label">Portfolio Value</div>
+                <div class="card-value">{{ m.portfolio_value | currency }}</div>
+                <div class="card-sub {{ 'positive' if m.total_return >= 0 else 'negative' }}">
+                    {{ '+' if m.total_return >= 0 else '' }}{{ m.total_return | currency }}
+                    ({{ '+' if m.total_return_pct >= 0 else '' }}{{ m.total_return_pct }}%)
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-label">Cash</div>
+                <div class="card-value">{{ m.cash_balance | currency }}</div>
+                <div class="card-sub">{{ m.buying_power | currency }} buying power</div>
+            </div>
+            <div class="card">
+                <div class="card-label">Premium Collected</div>
+                <div class="card-value">{{ m.total_premium | currency }}</div>
+                <div class="card-sub">{{ m.total_trades }} trades</div>
+            </div>
+            <div class="card">
+                <div class="card-label">Win Rate</div>
+                <div class="card-value">{{ m.win_rate }}%</div>
+                <div class="card-sub">{{ m.total_assignments }} assigned &middot; {{ m.open_position_count }}/{{ m.max_positions }} slots</div>
+            </div>
+        </div>
+
+        <div class="grid-2 mb-40">
+            <div class="section">
+                <div class="section-header">
+                    <span class="section-title">Cumulative Premium</span>
+                </div>
+                <div class="chart-wrap">
+                    <canvas id="chart-premium"></canvas>
+                </div>
+            </div>
+            <div class="section">
+                <div class="section-header">
+                    <span class="section-title">Strategy Mix</span>
+                </div>
+                <div class="chart-wrap">
+                    <canvas id="chart-breakdown"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid-2 mb-40">
+            <div class="section">
+                <div class="section-header">
+                    <span class="section-title">Expiring Soon</span>
+                </div>
+                <div class="section-body">
+                    {% if m.expiring_soon %}
+                    <table class="tbl">
+                        <thead><tr><th>Ticker</th><th>Type</th><th>Strike</th><th>Exp</th><th>DTE</th><th class="right">Premium</th></tr></thead>
+                        <tbody>
+                            {% for o in m.expiring_soon %}
+                            <tr>
+                                <td class="bold">{{ o.symbol }}</td>
+                                <td><span class="pill {{ 'pill-put' if o.option_type == 'PUT' else 'pill-call' }}">{{ o.option_type }}</span></td>
+                                <td class="mono">${{ '%.2f' | format(o.strike) }}</td>
+                                <td class="mono">{{ o.expiration | shortdate }}</td>
+                                <td class="mono" style="{% if o.dte is not none and o.dte <= 3 %}font-weight:600;color:var(--text){% endif %}">{{ o.dte }}d</td>
+                                <td class="mono right positive">${{ '%.2f' | format(o.premium_received) }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                    {% else %}
+                    <div class="empty">No expirations within 7 days</div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="section">
+                <div class="section-header">
+                    <span class="section-title">Watchlist</span>
+                </div>
+                <div class="chips">
+                    {% for sym in m.watchlist %}
+                    <div class="chip">
+                        {% if sym in (m.active_options | map(attribute='symbol') | list) %}
+                        <span class="dot dot-green"></span>
+                        {% elif sym in (m.active_equity | map(attribute='symbol') | list) %}
+                        <span class="dot dot-amber"></span>
+                        {% else %}
+                        <span class="dot dot-gray"></span>
+                        {% endif %}
+                        {{ sym }}
+                        {% if m.iv_ranks.get(sym) is not none %}
+                        <span style="font-size:0.65rem;color:var(--text-muted);margin-left:2px">IV{{ m.iv_ranks[sym] | int }}%</span>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                </div>
+                <div class="legend">
+                    <span><span class="dot dot-green" style="display:inline-block;width:5px;height:5px;border-radius:50%"></span> Short option</span>
+                    <span><span class="dot dot-amber" style="display:inline-block;width:5px;height:5px;border-radius:50%"></span> Shares</span>
+                    <span><span class="dot dot-gray" style="display:inline-block;width:5px;height:5px;border-radius:50%"></span> Idle</span>
+                </div>
+            </div>
+        </div>
+
+        {% if m.sector_exposure %}
+        <div class="grid-2 mb-40">
+            <div class="section">
+                <div class="section-header">
+                    <span class="section-title">Sector Exposure</span>
+                </div>
+                <div class="section-body padded">
+                    {% for sector, count in m.sector_exposure.items() %}
+                    <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;{% if not loop.last %}border-bottom:1px solid rgba(255,255,255,0.04);{% endif %}">
+                        <span style="font-size:0.8rem;color:var(--text-3)">{{ sector }}</span>
+                        <span class="mono" style="font-size:0.73rem;color:{% if count >= m.sector_limit|int %}var(--amber){% else %}var(--text-2){% endif %}">{{ count }} of {{ m.sector_limit }}</span>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="section">
+                <div class="section-header">
+                    <span class="section-title">Risk</span>
+                </div>
+                <div class="section-body padded">
+                    <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid rgba(255,255,255,0.04)">
+                        <span style="font-size:0.8rem;color:var(--text-3)">Drawdown</span>
+                        <span class="mono" style="font-size:0.73rem;color:{% if m.drawdown_pct > 15 %}var(--red){% elif m.drawdown_pct > 10 %}var(--amber){% else %}var(--green){% endif %}">{{ m.drawdown_pct }}%<span style="color:var(--text-muted)"> / {{ m.drawdown_limit }}</span></span>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid rgba(255,255,255,0.04)">
+                        <span style="font-size:0.8rem;color:var(--text-3)">Greeks</span>
+                        <span id="portfolio-greeks" class="mono" style="font-size:0.73rem;color:var(--text-muted)">Loading...</span>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;padding:6px 0">
+                        <span style="font-size:0.8rem;color:var(--text-3)">Notifications</span>
+                        <span class="mono" style="font-size:0.73rem;color:{% if m.notifications == 'Enabled' %}var(--green){% else %}var(--text-muted){% endif %}">{{ m.notifications }}</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- ── Charts ────────────────────────────────────────── -->
+    <div class="tab-content" id="tab-charts">
+        <div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap" id="chart-tickers">
+            {% set all_syms = [] %}
+            {% for o in m.active_options %}
+                {% if o.symbol not in all_syms %}
+                    {% if all_syms.append(o.symbol) %}{% endif %}
+                {% endif %}
+            {% endfor %}
+            {% for e in m.active_equity %}
+                {% if e.symbol not in all_syms %}
+                    {% if all_syms.append(e.symbol) %}{% endif %}
+                {% endif %}
+            {% endfor %}
+            {% for sym in m.watchlist %}
+                {% if sym not in all_syms %}
+                    {% if all_syms.append(sym) %}{% endif %}
+                {% endif %}
+            {% endfor %}
+            {% for sym in all_syms %}
+            <button class="btn chart-ticker-btn{% if loop.first %} chart-ticker-active{% endif %}"
+                onclick="switchChart('{{ sym }}')"
+                data-sym="{{ sym }}"
+                style="font-family:var(--mono);font-size:0.8rem;font-weight:600;padding:6px 16px">
+                {% if sym in (m.active_options | map(attribute='symbol') | list) %}
+                <span class="dot dot-green" style="margin-right:4px"></span>
+                {% elif sym in (m.active_equity | map(attribute='symbol') | list) %}
+                <span class="dot dot-amber" style="margin-right:4px"></span>
+                {% endif %}
+                {{ sym }}
+            </button>
+            {% endfor %}
+        </div>
+        <div class="section" style="overflow:hidden">
+            <div id="tv-chart-container" style="height:520px;background:var(--surface)"></div>
+        </div>
+    </div>
+
+    <!-- ── Options ────────────────────────────────────────── -->
+    <div class="tab-content" id="tab-options">
+        <!-- Ticker buttons -->
+        <div style="display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap" id="oc-tickers">
+            {% set oc_syms = [] %}
+            {% for o in m.active_options %}
+                {% if o.symbol not in oc_syms %}{% if oc_syms.append(o.symbol) %}{% endif %}{% endif %}
+            {% endfor %}
+            {% for e in m.active_equity %}
+                {% if e.symbol not in oc_syms %}{% if oc_syms.append(e.symbol) %}{% endif %}{% endif %}
+            {% endfor %}
+            {% for sym in m.watchlist %}
+                {% if sym not in oc_syms %}{% if oc_syms.append(sym) %}{% endif %}{% endif %}
+            {% endfor %}
+            {% for sym in oc_syms %}
+            <button class="btn oc-ticker-btn{% if loop.first %} chart-ticker-active{% endif %}"
+                onclick="loadOptionChain('{{ sym }}')"
+                data-sym="{{ sym }}"
+                style="font-family:var(--mono);font-size:0.8rem;font-weight:600;padding:6px 16px">
+                {% if sym in (m.active_options | map(attribute='symbol') | list) %}
+                <span class="dot dot-green" style="margin-right:4px"></span>
+                {% elif sym in (m.active_equity | map(attribute='symbol') | list) %}
+                <span class="dot dot-amber" style="margin-right:4px"></span>
+                {% endif %}
+                {{ sym }}
+            </button>
+            {% endfor %}
+        </div>
+
+        <!-- Quote card -->
+        <div id="oc-quote" style="display:none;margin-bottom:24px">
+            <div style="display:flex;gap:16px;flex-wrap:wrap">
+                <div class="card" style="min-width:180px;flex:0 0 auto">
+                    <div class="card-label" id="oc-sym-label">—</div>
+                    <div class="card-value" id="oc-price">—</div>
+                    <div class="card-sub" id="oc-price-sub">Last price</div>
+                </div>
+                <div class="card" style="min-width:160px;flex:0 0 auto">
+                    <div class="card-label">Expiration</div>
+                    <div id="oc-exp-select" style="margin-top:6px">
+                        <select id="oc-exp-dropdown"
+                            style="background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-sm);
+                            color:var(--text);font-family:var(--mono);font-size:0.8rem;padding:6px 10px;outline:none;cursor:pointer"
+                            onchange="loadOptionChain(ocCurrentSymbol, this.value)">
+                        </select>
+                    </div>
+                </div>
+                <div class="card" style="min-width:120px;flex:0 0 auto">
+                    <div class="card-label">Calls</div>
+                    <div class="card-value" id="oc-call-count" style="font-size:1.2rem">—</div>
+                    <div class="card-sub">contracts</div>
+                </div>
+                <div class="card" style="min-width:120px;flex:0 0 auto">
+                    <div class="card-label">Puts</div>
+                    <div class="card-value" id="oc-put-count" style="font-size:1.2rem">—</div>
+                    <div class="card-sub">contracts</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Option chain table — unified split view -->
+        <div id="oc-loading" class="empty">Select a ticker to load the option chain</div>
+        <div id="oc-chain" style="display:none">
+            <div class="section">
+                <div class="section-header">
+                    <span class="section-title">Option Chain</span>
+                    <span id="oc-atm-label" style="margin-left:auto;font-family:var(--mono);font-size:0.73rem;color:var(--accent)"></span>
+                </div>
+                <div class="section-body" style="max-height:560px;overflow-y:auto" id="oc-scroll-container">
+                    <table class="tbl" style="table-layout:fixed" id="oc-table">
+                        <colgroup>
+                            <col style="width:7%"><col style="width:7%"><col style="width:7%"><col style="width:8%">
+                            <col style="width:8%"><col style="width:8%">
+                            <col style="width:10%">
+                            <col style="width:8%"><col style="width:8%">
+                            <col style="width:8%"><col style="width:7%"><col style="width:7%"><col style="width:7%">
+                        </colgroup>
+                        <thead>
+                            <tr>
+                                <th colspan="6" class="right" style="text-align:center;color:var(--accent);letter-spacing:0.06em;border-right:none">CALLS</th>
+                                <th style="text-align:center;border-left:none;border-right:none"></th>
+                                <th colspan="6" style="text-align:center;color:var(--accent);letter-spacing:0.06em;border-left:none">PUTS</th>
+                            </tr>
+                            <tr>
+                                <th class="right">OI</th>
+                                <th class="right">Vol</th>
+                                <th class="right">IV</th>
+                                <th class="right">Delta</th>
+                                <th class="right">Bid</th>
+                                <th class="right">Ask</th>
+                                <th style="text-align:center;font-weight:600;color:var(--text)">Strike</th>
+                                <th>Bid</th>
+                                <th>Ask</th>
+                                <th>Delta</th>
+                                <th>IV</th>
+                                <th>Vol</th>
+                                <th>OI</th>
+                            </tr>
+                        </thead>
+                        <tbody id="oc-chain-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── Positions ─────────────────────────────────────── -->
+    <div class="tab-content" id="tab-positions">
+        <div class="section mb-24">
+            <div class="section-header">
+                <span class="section-title">Short Options</span>
+                <button id="refresh-pnl-btn" class="btn" onclick="loadLivePnL()" style="margin-left:auto;font-size:0.73rem;padding:4px 14px">Refresh P&L</button>
+            </div>
+            <div class="section-body">
+                {% if m.active_options %}
+                <table class="tbl">
+                    <thead><tr><th>Ticker</th><th>Contract</th><th>Type</th><th>Strike</th><th>Exp</th><th>DTE</th><th class="right">Premium</th><th class="right">Mark</th><th class="right">P&L</th><th class="right">Qty</th></tr></thead>
+                    <tbody id="options-tbody">
+                        {% for o in m.active_options %}
+                        <tr data-osi="{{ o.osi_symbol }}">
+                            <td class="bold">{{ o.symbol }}</td>
+                            <td class="mono" style="font-size:0.65rem;color:var(--text-muted)">{{ o.osi_symbol }}</td>
+                            <td><span class="pill {{ 'pill-put' if o.option_type == 'PUT' else 'pill-call' }}">{{ o.option_type }}</span></td>
+                            <td class="mono">${{ '%.2f' | format(o.strike) }}</td>
+                            <td class="mono">{{ o.expiration | shortdate }}</td>
+                            <td class="mono" style="{% if o.dte is not none and o.dte <= 3 %}font-weight:600{% endif %}">{{ o.dte if o.dte is not none else '—' }}d</td>
+                            <td class="mono right positive">${{ '%.2f' | format(o.premium_received) }}</td>
+                            <td class="mono right pnl-mark" style="color:var(--text-muted)">—</td>
+                            <td class="mono right pnl-val" style="color:var(--text-muted)">—</td>
+                            <td class="mono right">{{ o.quantity | int }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                <div id="pnl-summary" style="display:none;padding:14px 20px;border-top:1px solid var(--border);font-family:var(--mono);font-size:0.73rem">
+                    <span style="color:var(--text-muted)">Portfolio:</span>
+                    <span id="pnl-delta" style="margin-left:16px"></span>
+                    <span id="pnl-theta" style="margin-left:16px"></span>
+                    <span id="pnl-total" style="margin-left:16px"></span>
+                </div>
+                {% else %}
+                <div class="empty">No open short option positions</div>
+                {% endif %}
+            </div>
+        </div>
+        <div class="section">
+            <div class="section-header">
+                <span class="section-title">Stock Holdings</span>
+            </div>
+            <div class="section-body">
+                {% if m.active_equity %}
+                <table class="tbl">
+                    <thead><tr><th>Ticker</th><th>Shares</th><th>Entry</th><th class="right">Cost Basis</th><th class="right">Price</th><th class="right">P&L</th></tr></thead>
+                    <tbody id="equity-tbody">
+                        {% for e in m.active_equity %}
+                        <tr data-sym="{{ e.symbol }}">
+                            <td class="bold">{{ e.symbol }}</td>
+                            <td class="mono">{{ e.shares }}</td>
+                            <td class="mono">${{ '%.2f' | format(e.entry_price) }}</td>
+                            <td class="mono right">${{ '%.2f' | format(e.cost_basis) }}</td>
+                            <td class="mono right eq-price" style="color:var(--text-muted)">—</td>
+                            <td class="mono right eq-pnl" style="color:var(--text-muted)">—</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                {% else %}
+                <div class="empty">No stock holdings — selling puts to acquire</div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- ── Trade History ─────────────────────────────────── -->
+    <div class="tab-content" id="tab-history">
+        <div class="section">
+            <div class="section-header">
+                <span class="section-title">Trade Log</span>
+            </div>
+            <div class="section-body">
+                {% if m.recent_trades %}
+                <table class="tbl">
+                    <thead><tr><th>Date</th><th>Ticker</th><th>Action</th><th>Strike</th><th>Exp</th><th>Delta</th><th class="right">Premium</th><th class="right">Return</th><th>Status</th></tr></thead>
+                    <tbody>
+                        {% for t in m.recent_trades %}
+                        <tr>
+                            <td class="mono" style="font-size:0.7rem">{{ t.timestamp | shortdate }}</td>
+                            <td class="bold">{{ t.symbol }}</td>
+                            <td><span class="pill {{ 'pill-put' if t.action == 'SELL_PUT' else 'pill-call' }}">{{ 'PUT' if t.action == 'SELL_PUT' else 'CALL' }}</span></td>
+                            <td class="mono">${{ '%.2f' | format(t.strike) }}</td>
+                            <td class="mono" style="font-size:0.7rem">{{ t.expiration | shortdate }}</td>
+                            <td class="mono">{{ '%.3f' | format(t.delta) }}</td>
+                            <td class="mono right positive">${{ '%.2f' | format(t.premium_received) }}</td>
+                            <td class="mono right">{{ '%.2f' | format(t.premium_return_pct * 100) }}%</td>
+                            <td><span class="pill pill-{{ t.status | lower }}">{{ t.status }}</span></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                {% else %}
+                <div class="empty">No trades yet</div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- ── Backtest ──────────────────────────────────────── -->
+    <div class="tab-content" id="tab-backtest">
+        {% if bt and bt.get('total_trades') %}
+        <div class="cards">
+            <div class="card">
+                <div class="card-label">Final Value</div>
+                <div class="card-value">{{ bt.ending_portfolio_value | currency }}</div>
+                <div class="card-sub {{ 'positive' if bt.total_return >= 0 else 'negative' }}">
+                    {{ '+' if bt.total_return >= 0 else '' }}{{ bt.total_return | currency }}
+                    ({{ '+' if bt.total_return_pct >= 0 else '' }}{{ bt.total_return_pct }}%)
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-label">Premium Earned</div>
+                <div class="card-value positive">{{ bt.total_premium_collected | currency }}</div>
+                <div class="card-sub">{{ bt.total_trades }} trades</div>
+            </div>
+            <div class="card">
+                <div class="card-label">Win Rate</div>
+                <div class="card-value">{{ bt.win_rate }}%</div>
+                <div class="card-sub">{{ bt.wins }}W {{ bt.losses }}L</div>
+            </div>
+            <div class="card">
+                <div class="card-label">Period</div>
+                <div class="card-value" style="font-size:1.1rem">{{ bt.days }} days</div>
+                <div class="card-sub">{{ bt.start_date }} to {{ bt.end_date }}</div>
+            </div>
+        </div>
+
+        <div class="section mb-40">
+            <div class="section-header">
+                <span class="section-title">Portfolio Value Over Time</span>
+            </div>
+            <div class="chart-wrap-tall">
+                <canvas id="chart-bt-equity"></canvas>
+            </div>
+        </div>
+
+        <div class="grid-2 mb-40">
+            <div class="section">
+                <div class="section-header">
+                    <span class="section-title">Backtest Trades</span>
+                </div>
+                <div class="section-body" style="max-height:420px;overflow-y:auto">
+                    <table class="tbl">
+                        <thead><tr><th>Date</th><th>Ticker</th><th>Action</th><th>Strike</th><th>Price</th><th>DTE</th><th class="right">Premium</th><th class="right">Return</th></tr></thead>
+                        <tbody>
+                            {% for t in bt.trades | reverse %}
+                            {% if t.get('action') %}
+                            <tr>
+                                <td class="mono" style="font-size:0.7rem">{{ t.timestamp[:10] }}</td>
+                                <td class="bold">{{ t.symbol }}</td>
+                                <td><span class="pill {{ 'pill-put' if t.action == 'SELL_PUT' else 'pill-call' }}">{{ 'PUT' if t.action == 'SELL_PUT' else 'CALL' }}</span></td>
+                                <td class="mono">${{ '%.0f' | format(t.strike) }}</td>
+                                <td class="mono">${{ '%.2f' | format(t.stock_price) }}</td>
+                                <td class="mono">{{ t.dte }}d</td>
+                                <td class="mono right positive">${{ '%.2f' | format(t.premium_received) }}</td>
+                                <td class="mono right">{{ '%.1f' | format(t.premium_return_pct * 100) }}%</td>
+                            </tr>
+                            {% endif %}
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="section">
+                <div class="section-header">
+                    <span class="section-title">Events</span>
+                </div>
+                <div class="section-body" style="max-height:420px;overflow-y:auto">
+                    <table class="tbl">
+                        <thead><tr><th>Date</th><th>Ticker</th><th>Event</th><th>Strike</th><th>Price</th><th class="right">Detail</th></tr></thead>
+                        <tbody>
+                            {% for t in bt.trades | reverse %}
+                            {% if t.get('event') %}
+                            <tr>
+                                <td class="mono" style="font-size:0.7rem">{{ t.date }}</td>
+                                <td class="bold">{{ t.symbol }}</td>
+                                <td>
+                                    {% if t.event == 'EXPIRED_OTM' %}
+                                    <span class="pill pill-expired">Expired</span>
+                                    {% elif 'ASSIGNED' in t.event %}
+                                    <span class="pill pill-assigned">Assigned</span>
+                                    {% endif %}
+                                </td>
+                                <td class="mono">${{ '%.0f' | format(t.strike) }}</td>
+                                <td class="mono">${{ '%.2f' | format(t.price_at_expiry) }}</td>
+                                <td class="mono right">
+                                    {% if t.event == 'EXPIRED_OTM' %}
+                                    <span class="positive">+${{ '%.2f' | format(t.premium_kept) }}</span>
+                                    {% elif t.event == 'PUT_ASSIGNED' %}
+                                    <span class="neutral">+{{ t.shares_acquired }} shares</span>
+                                    {% elif t.event == 'CALL_ASSIGNED' %}
+                                    <span class="neutral">-{{ t.shares_sold }} shares</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endif %}
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        {% else %}
+        <div class="section">
+            <div class="section-header">
+                <span class="section-title">Backtest</span>
+            </div>
+            <div class="empty" style="padding:60px 20px">
+                <p style="margin-bottom:8px">No backtest results yet</p>
+                <p style="color:var(--text-muted);font-family:var(--mono);font-size:0.73rem">
+                    Run: <code style="background:var(--surface-2);padding:3px 10px;border-radius:4px;border:1px solid var(--border)">python -m wheelhouse_premium_seller.backtester --days 90</code>
+                </p>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- ── Logs ──────────────────────────────────────────── -->
+    <div class="tab-content" id="tab-logs">
+        <div class="section">
+            <div class="section-header">
+                <span class="section-title">Bot Logs</span>
+            </div>
+            <div class="log-viewer" id="log-viewer">
+                <div class="empty">Loading...</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── Settings ──────────────────────────────────────── -->
+    <div class="tab-content" id="tab-settings">
+
+        <div class="section mb-24">
+            <div class="section-header">
+                <span class="section-title">Watchlist</span>
+            </div>
+            <div class="section-body padded">
+                <div style="display:flex;gap:8px;margin-bottom:16px">
+                    <input type="text" id="wl-input" placeholder="Enter ticker"
+                        style="flex:1;padding:8px 14px;background:var(--surface-2);border:1px solid var(--border);
+                        border-radius:var(--radius-sm);color:var(--text);font-family:var(--mono);font-size:0.8rem;
+                        text-transform:uppercase;outline:none"
+                        maxlength="5">
+                    <button class="btn btn-accent" onclick="addToWatchlist()" id="wl-add-btn"
+                        style="padding:8px 20px;font-size:0.8rem">Add</button>
+                </div>
+                <div id="wl-chips" style="display:flex;flex-wrap:wrap;gap:8px">
+                    {% for sym in m.watchlist %}
+                    <div class="chip" id="wl-chip-{{ sym }}" style="position:relative;padding-right:28px">
+                        {{ sym }}
+                        <span onclick="removeFromWatchlist('{{ sym }}')"
+                            style="position:absolute;right:8px;top:50%;transform:translateY(-50%);
+                            cursor:pointer;color:var(--text-muted);font-size:0.9rem;line-height:1;
+                            width:16px;text-align:center"
+                            onmouseover="this.style.color='var(--red)'"
+                            onmouseout="this.style.color='var(--text-muted)'">&times;</span>
+                    </div>
+                    {% endfor %}
+                </div>
+                <div id="wl-status" style="margin-top:10px;font-size:0.73rem;color:var(--text-muted);min-height:18px"></div>
+            </div>
+        </div>
+
+        <div class="grid-2 mb-24">
+            <div class="section">
+                <div class="section-header"><span class="section-title">Strategy</span></div>
+                <div class="config-grid">
+                    <div class="config-item"><span class="config-key">Delta Range</span><span class="config-val">{{ m.min_delta }} – {{ m.max_delta }}</span></div>
+                    <div class="config-item"><span class="config-key">DTE Range</span><span class="config-val">{{ m.min_dte }} – {{ m.max_dte }}d</span></div>
+                    <div class="config-item"><span class="config-key">Min Premium</span><span class="config-val">{{ m.min_premium_return }}%</span></div>
+                    <div class="config-item"><span class="config-key">Price Range</span><span class="config-val">{{ m.price_range }}</span></div>
+                    <div class="config-item"><span class="config-key">Max Positions</span><span class="config-val">{{ m.max_positions }}</span></div>
+                    <div class="config-item"><span class="config-key">Early Close</span><span class="config-val">{{ m.early_close }}</span></div>
+                    <div class="config-item"><span class="config-key">Max Spread</span><span class="config-val">{{ m.max_bid_ask_spread }}</span></div>
+                    <div class="config-item"><span class="config-key">Mode</span><span class="config-val" style="color:{% if m.mode == 'PAPER' %}var(--amber){% else %}var(--red){% endif %}">{{ m.mode }}</span></div>
+                </div>
+            </div>
+            <div class="section">
+                <div class="section-header"><span class="section-title">Risk Management</span></div>
+                <div class="config-grid">
+                    <div class="config-item"><span class="config-key">IV Rank Min</span><span class="config-val">{{ m.iv_rank_min }}</span></div>
+                    <div class="config-item"><span class="config-key">Earnings Avoidance</span><span class="config-val">{{ m.earnings_avoidance }}</span></div>
+                    <div class="config-item"><span class="config-key">Sector Limit</span><span class="config-val">{{ m.sector_limit }}</span></div>
+                    <div class="config-item"><span class="config-key">Drawdown Limit</span><span class="config-val">{{ m.drawdown_limit }}</span></div>
+                    <div class="config-item"><span class="config-key">Notifications</span><span class="config-val">{{ m.notifications }}</span></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="section">
+            <div class="section-header"><span class="section-title">Schedule</span></div>
+            <div class="section-body padded">
+                <div class="grid-3">
+                    <div><div class="config-key" style="margin-bottom:4px">Main Scan</div><div class="config-val">{{ m.run_schedule }}</div></div>
+                    <div><div class="config-key" style="margin-bottom:4px">Order Check</div><div class="config-val">Every 30 min</div></div>
+                    <div><div class="config-key" style="margin-bottom:4px">Expiration Check</div><div class="config-val">Daily 5:00 PM ET</div></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<script>
+// ── Tabs ─────────────────────────────────────────────────
+document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+        tab.classList.add('active');
+        document.getElementById('tab-' + tab.dataset.tab).classList.add('active');
+        if (tab.dataset.tab === 'logs') loadLogs();
+        if (tab.dataset.tab === 'positions') loadLivePnL();
+        if (tab.dataset.tab === 'charts') {
+            const firstBtn = document.querySelector('.chart-ticker-btn');
+            if (firstBtn && !tvCurrentSymbol) loadTvChart(firstBtn.dataset.sym);
+        }
+        if (tab.dataset.tab === 'options') {
+            const firstBtn = document.querySelector('.oc-ticker-btn');
+            if (firstBtn && !ocCurrentSymbol) loadOptionChain(firstBtn.dataset.sym);
+        }
+    });
+});
+
+// ── Chart Theme ──────────────────────────────────────────
+const C = {
+    accent: '#D97757', accentBg: 'rgba(217, 119, 87, 0.12)',
+    gray: '#3A3A3A', grayBg: 'rgba(255,255,255,0.02)',
+    green: '#3FB950', red: '#F85149',
+    border: '#2A2A2A', text: '#5C5C5C',
+    surface: '#141414',
+};
+Chart.defaults.color = C.text;
+Chart.defaults.borderColor = 'transparent';
+Chart.defaults.font.family = "'Inter', sans-serif";
+Chart.defaults.font.size = 12;
+
+// ── Cumulative Premium ───────────────────────────────────
+const premData = {{ m.cumulative_premium | tojson }};
+if (premData.length > 0) {
+    new Chart(document.getElementById('chart-premium'), {
+        type: 'line',
+        data: {
+            labels: premData.map(d => d.date),
+            datasets: [{
+                data: premData.map(d => d.total),
+                borderColor: C.accent, backgroundColor: C.accentBg,
+                fill: true, tension: 0.35, pointRadius: 2,
+                pointHoverRadius: 4, borderWidth: 1.5,
+            }]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => '$' + ctx.parsed.y.toFixed(2) } } },
+            scales: {
+                x: { grid: { display: false }, ticks: { maxTicksLimit: 8, font: { size: 11 } } },
+                y: { grid: { color: 'rgba(255,255,255,0.04)', drawBorder: false }, ticks: { callback: v => '$' + v, font: { size: 11 } } }
+            }
+        }
+    });
+} else {
+    document.getElementById('chart-premium').parentElement.innerHTML = '<div class="empty">No data</div>';
+}
+
+// ── Strategy Mix ─────────────────────────────────────────
+const pC = {{ m.put_count }}, cC = {{ m.call_count }};
+if (pC + cC > 0) {
+    new Chart(document.getElementById('chart-breakdown'), {
+        type: 'doughnut',
+        data: {
+            labels: ['Cash-Secured Puts', 'Covered Calls'],
+            datasets: [{ data: [pC, cC], backgroundColor: [C.accent, C.gray], borderColor: C.surface, borderWidth: 3 }]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false, cutout: '68%',
+            plugins: { legend: { position: 'bottom', labels: { padding: 16, usePointStyle: true, pointStyle: 'circle', font: { size: 12, weight: '500' } } } }
+        }
+    });
+} else {
+    document.getElementById('chart-breakdown').parentElement.innerHTML = '<div class="empty">No trades</div>';
+}
+
+// ── Backtest Equity Curve ────────────────────────────────
+{% if bt and bt.get('daily_snapshots') %}
+const btSnaps = {{ bt.daily_snapshots | tojson }};
+if (btSnaps.length > 0) {
+    new Chart(document.getElementById('chart-bt-equity'), {
+        type: 'line',
+        data: {
+            labels: btSnaps.map(s => s.date),
+            datasets: [
+                {
+                    label: 'Portfolio Value',
+                    data: btSnaps.map(s => s.portfolio_value),
+                    borderColor: C.accent, backgroundColor: C.accentBg,
+                    fill: true, tension: 0.35, pointRadius: 0,
+                    pointHoverRadius: 4, borderWidth: 2,
+                },
+                {
+                    label: 'Cash',
+                    data: btSnaps.map(s => s.cash),
+                    borderColor: 'rgba(255,255,255,0.2)', backgroundColor: 'transparent',
+                    fill: false, tension: 0.35, pointRadius: 0, borderWidth: 1,
+                    borderDash: [6, 4],
+                }
+            ]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            plugins: {
+                legend: { position: 'bottom', labels: { padding: 16, usePointStyle: true, pointStyle: 'circle', font: { size: 12, weight: '500' } } },
+                tooltip: { mode: 'index', intersect: false, callbacks: { label: ctx => ctx.dataset.label + ': $' + ctx.parsed.y.toFixed(2) } }
+            },
+            scales: {
+                x: { grid: { display: false }, border: { display: false }, ticks: { maxTicksLimit: 10, font: { size: 11 } } },
+                y: { grid: { color: 'rgba(255,255,255,0.04)', drawBorder: false }, border: { display: false }, ticks: { callback: v => '$' + v.toLocaleString(), font: { size: 11 } } }
+            },
+            interaction: { mode: 'index', intersect: false },
+        }
+    });
+}
+{% endif %}
+
+// ── Live P&L ─────────────────────────────────────────────
+function loadLivePnL() {
+    const btn = document.getElementById('refresh-pnl-btn');
+    if (btn) btn.textContent = 'Loading...';
+
+    fetch('/api/live-pnl').then(r => r.json()).then(data => {
+        (data.options || []).forEach(opt => {
+            const row = document.querySelector(`tr[data-osi="${opt.osi_symbol}"]`);
+            if (!row) return;
+            const markCell = row.querySelector('.pnl-mark');
+            const pnlCell = row.querySelector('.pnl-val');
+            if (opt.mark !== null) {
+                markCell.textContent = '$' + opt.mark.toFixed(2);
+                markCell.style.color = 'var(--text-2)';
+            }
+            if (opt.pnl !== null) {
+                pnlCell.textContent = (opt.pnl >= 0 ? '+' : '') + '$' + opt.pnl.toFixed(2);
+                pnlCell.style.color = opt.pnl >= 0 ? 'var(--green)' : 'var(--red)';
+            }
+        });
+
+        (data.equity || []).forEach(eq => {
+            const row = document.querySelector(`tr[data-sym="${eq.symbol}"]`);
+            if (!row) return;
+            const priceCell = row.querySelector('.eq-price');
+            const pnlCell = row.querySelector('.eq-pnl');
+            if (eq.current_price !== null) {
+                priceCell.textContent = '$' + eq.current_price.toFixed(2);
+                priceCell.style.color = 'var(--text-2)';
+            }
+            if (eq.pnl !== null) {
+                pnlCell.textContent = (eq.pnl >= 0 ? '+' : '') + '$' + eq.pnl.toFixed(2);
+                pnlCell.style.color = eq.pnl >= 0 ? 'var(--green)' : 'var(--red)';
+            }
+        });
+
+        const summary = document.getElementById('pnl-summary');
+        if (summary) {
+            summary.style.display = 'block';
+            document.getElementById('pnl-delta').innerHTML = '<span style="color:var(--text-muted)">Delta:</span> ' + data.portfolio_delta.toFixed(1);
+            document.getElementById('pnl-theta').innerHTML = '<span style="color:var(--text-muted)">Theta:</span> $' + data.portfolio_theta.toFixed(2) + '/day';
+            const totalPnl = (data.options || []).reduce((s, o) => s + (o.pnl || 0), 0) + (data.equity || []).reduce((s, e) => s + (e.pnl || 0), 0);
+            document.getElementById('pnl-total').innerHTML = '<span style="color:var(--text-muted)">P&L:</span> <span style="color:' + (totalPnl >= 0 ? 'var(--green)' : 'var(--red)') + '">' + (totalPnl >= 0 ? '+' : '') + '$' + totalPnl.toFixed(2) + '</span>';
+        }
+
+        const greeksEl = document.getElementById('portfolio-greeks');
+        if (greeksEl) {
+            greeksEl.innerHTML = 'Delta ' + data.portfolio_delta.toFixed(1) + ' · Theta $' + data.portfolio_theta.toFixed(2) + '/day';
+        }
+
+        if (btn) btn.textContent = 'Refresh P\u0026L';
+    }).catch(() => {
+        if (btn) btn.textContent = 'Refresh P\u0026L';
+    });
+}
+
+// ── Logs ─────────────────────────────────────────────────
+function loadLogs() {
+    fetch('/api/logs').then(r => r.json()).then(data => {
+        const el = document.getElementById('log-viewer');
+        const lines = data.lines || [];
+        if (!lines.length) { el.innerHTML = '<div class="empty">No logs yet</div>'; return; }
+        el.innerHTML = lines.map(l => {
+            let cls = 'log-info';
+            if (l.includes('[WARNING]') || l.includes('[WARN]')) cls = 'log-warn';
+            if (l.includes('[ERROR]') || l.includes('[CRITICAL]')) cls = 'log-error';
+            return `<div class="log-line ${cls}">${esc(l)}</div>`;
+        }).join('');
+        el.scrollTop = el.scrollHeight;
+    }).catch(() => {
+        document.getElementById('log-viewer').innerHTML = '<div class="empty">Failed to load</div>';
+    });
+}
+function esc(t) { const d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
+
+// ── Watchlist Manager ────────────────────────────────────
+document.getElementById('wl-input').addEventListener('keydown', e => {
+    if (e.key === 'Enter') addToWatchlist();
+});
+
+function addToWatchlist() {
+    const input = document.getElementById('wl-input');
+    const symbol = input.value.trim().toUpperCase();
+    if (!symbol || !/^[A-Z]{1,5}$/.test(symbol)) {
+        wlStatus('Invalid ticker', true);
+        return;
+    }
+    wlStatus('Adding ' + symbol + '...');
+    fetch('/api/watchlist', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({action: 'add', symbol: symbol})
+    }).then(r => r.json()).then(data => {
+        if (data.error) { wlStatus(data.error, true); return; }
+        input.value = '';
+        renderChips(data.watchlist);
+        wlStatus('Added ' + symbol);
+    }).catch(() => wlStatus('Request failed', true));
+}
+
+function removeFromWatchlist(symbol) {
+    wlStatus('Removing ' + symbol + '...');
+    fetch('/api/watchlist', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({action: 'remove', symbol: symbol})
+    }).then(r => r.json()).then(data => {
+        if (data.error) { wlStatus(data.error, true); return; }
+        renderChips(data.watchlist);
+        wlStatus('Removed ' + symbol);
+    }).catch(() => wlStatus('Request failed', true));
+}
+
+function renderChips(watchlist) {
+    const container = document.getElementById('wl-chips');
+    container.innerHTML = watchlist.map(sym =>
+        `<div class="chip" id="wl-chip-${sym}" style="position:relative;padding-right:28px">${sym}` +
+        `<span onclick="removeFromWatchlist('${sym}')" ` +
+        `style="position:absolute;right:8px;top:50%;transform:translateY(-50%);cursor:pointer;color:var(--text-muted);font-size:0.9rem;line-height:1;width:16px;text-align:center" ` +
+        `onmouseover="this.style.color='var(--red)'" onmouseout="this.style.color='var(--text-muted)'">&times;</span></div>`
+    ).join('');
+}
+
+function wlStatus(msg, isError) {
+    const el = document.getElementById('wl-status');
+    el.textContent = msg;
+    el.style.color = isError ? 'var(--red)' : 'var(--text-muted)';
+    if (!isError) setTimeout(() => { el.textContent = ''; }, 3000);
+}
+
+// ── Option Chain ─────────────────────────────────────────
+let ocCurrentSymbol = null;
+
+function loadOptionChain(symbol, expiration) {
+    ocCurrentSymbol = symbol;
+
+    // Update active button
+    document.querySelectorAll('.oc-ticker-btn').forEach(b => b.classList.remove('chart-ticker-active'));
+    const btn = document.querySelector(`.oc-ticker-btn[data-sym="${symbol}"]`);
+    if (btn) btn.classList.add('chart-ticker-active');
+
+    document.getElementById('oc-loading').style.display = 'block';
+    document.getElementById('oc-loading').textContent = 'Loading ' + symbol + '...';
+    document.getElementById('oc-chain').style.display = 'none';
+    document.getElementById('oc-quote').style.display = 'none';
+
+    let url = '/api/option-chain/' + symbol;
+    if (expiration) url += '?expiration=' + expiration;
+
+    fetch(url).then(r => r.json()).then(data => {
+        if (data.error) {
+            document.getElementById('oc-loading').textContent = 'Error: ' + data.error;
+            return;
+        }
+
+        // Quote card
+        document.getElementById('oc-quote').style.display = 'block';
+        document.getElementById('oc-sym-label').textContent = data.symbol;
+        document.getElementById('oc-price').textContent = data.price ? '$' + data.price.toFixed(2) : '—';
+        document.getElementById('oc-call-count').textContent = data.calls.length;
+        document.getElementById('oc-put-count').textContent = data.puts.length;
+
+        // Expiration dropdown
+        const dropdown = document.getElementById('oc-exp-dropdown');
+        if (!expiration) {
+            dropdown.innerHTML = (data.expirations || []).map(exp =>
+                `<option value="${exp}" ${exp === data.expiration ? 'selected' : ''}>${exp}</option>`
+            ).join('');
+        }
+
+        document.getElementById('oc-chain-exp').textContent = data.expiration;
+
+        // Build unified strike list
+        const price = data.price || 0;
+        const callMap = {};
+        const putMap = {};
+        const strikes = new Set();
+        data.calls.forEach(c => { callMap[c.strike] = c; strikes.add(c.strike); });
+        data.puts.forEach(p => { putMap[p.strike] = p; strikes.add(p.strike); });
+        const sortedStrikes = [...strikes].sort((a, b) => a - b);
+
+        // Find ATM strike (closest to price)
+        let atmStrike = sortedStrikes[0] || 0;
+        let minDiff = Infinity;
+        sortedStrikes.forEach(s => { const d = Math.abs(s - price); if (d < minDiff) { minDiff = d; atmStrike = s; } });
+        document.getElementById('oc-atm-label').textContent = 'ATM $' + atmStrike.toFixed(2);
+
+        // Render unified chain
+        const _v = (val, dec) => val !== null && val !== undefined ? val.toFixed(dec) : '—';
+        const _iv = (val) => val !== null && val !== undefined ? (val * 100).toFixed(1) + '%' : '—';
+        const _n = (val) => val ? val.toLocaleString() : '0';
+
+        document.getElementById('oc-chain-body').innerHTML = sortedStrikes.map(strike => {
+            const c = callMap[strike] || {};
+            const p = putMap[strike] || {};
+            const isAtm = strike === atmStrike;
+            const callItm = strike < price;  // ITM call = strike below price
+            const putItm = strike > price;    // ITM put = strike above price
+            // Calls: ITM = green, OTM = red
+            const callColor = callItm ? 'var(--green)' : 'var(--red)';
+            // Puts: ITM = green, OTM = red
+            const putColor = putItm ? 'var(--green)' : 'var(--red)';
+            const callBg = c.bid ? `rgba(${callItm ? '63,185,80' : '248,81,73'},0.04)` : 'transparent';
+            const putBg = p.bid ? `rgba(${putItm ? '63,185,80' : '248,81,73'},0.04)` : 'transparent';
+            const atmBorder = isAtm ? 'border-top:2px solid var(--accent);border-bottom:2px solid var(--accent)' : '';
+            const strikeBg = isAtm ? 'background:var(--accent);color:#fff;font-weight:700' : 'background:var(--surface-2);color:var(--text);font-weight:600';
+
+            return `<tr style="${atmBorder}">
+                <td class="mono right" style="background:${callBg};color:var(--text-muted);font-size:0.7rem">${_n(c.open_interest)}</td>
+                <td class="mono right" style="background:${callBg};font-size:0.7rem">${_n(c.volume)}</td>
+                <td class="mono right" style="background:${callBg};font-size:0.7rem">${_iv(c.iv)}</td>
+                <td class="mono right" style="background:${callBg};color:${c.delta != null ? callColor : 'var(--text-muted)'};font-size:0.7rem">${_v(c.delta, 3)}</td>
+                <td class="mono right" style="background:${callBg};color:${c.bid ? 'var(--text)' : 'var(--text-muted)'}">${_v(c.bid, 2)}</td>
+                <td class="mono right" style="background:${callBg};color:var(--text-muted)">${_v(c.ask, 2)}</td>
+                <td class="mono" style="text-align:center;${strikeBg};font-size:0.8rem">${strike.toFixed(2)}</td>
+                <td class="mono" style="background:${putBg};color:${p.bid ? 'var(--text)' : 'var(--text-muted)'}">${_v(p.bid, 2)}</td>
+                <td class="mono" style="background:${putBg};color:var(--text-muted)">${_v(p.ask, 2)}</td>
+                <td class="mono" style="background:${putBg};color:${p.delta != null ? putColor : 'var(--text-muted)'};font-size:0.7rem">${_v(p.delta, 3)}</td>
+                <td class="mono" style="background:${putBg};font-size:0.7rem">${_iv(p.iv)}</td>
+                <td class="mono" style="background:${putBg};font-size:0.7rem">${_n(p.volume)}</td>
+                <td class="mono" style="background:${putBg};color:var(--text-muted);font-size:0.7rem">${_n(p.open_interest)}</td>
+            </tr>`;
+        }).join('');
+
+        document.getElementById('oc-loading').style.display = 'none';
+        document.getElementById('oc-chain').style.display = 'block';
+
+        // Auto-scroll to ATM row
+        setTimeout(() => {
+            const rows = document.querySelectorAll('#oc-chain-body tr');
+            const atmIdx = sortedStrikes.indexOf(atmStrike);
+            if (atmIdx >= 0 && rows[atmIdx]) {
+                rows[atmIdx].scrollIntoView({ block: 'center', behavior: 'smooth' });
+            }
+        }, 100);
+    }).catch(err => {
+        document.getElementById('oc-loading').textContent = 'Failed to load chain: ' + err.message;
+    });
+}
+
+// ── TradingView Charts ───────────────────────────────────
+let tvCurrentSymbol = null;
+let tvWidgetLoaded = false;
+
+function loadTvChart(symbol) {
+    if (tvCurrentSymbol === symbol && tvWidgetLoaded) return;
+    tvCurrentSymbol = symbol;
+    tvWidgetLoaded = true;
+
+    const container = document.getElementById('tv-chart-container');
+    container.innerHTML = '';
+
+    const script = document.createElement('script');
+    script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
+    script.async = true;
+    script.innerHTML = JSON.stringify({
+        symbol: symbol,
+        width: '100%',
+        height: '100%',
+        autosize: true,
+        interval: 'D',
+        timezone: 'America/New_York',
+        theme: 'dark',
+        style: '1',
+        locale: 'en',
+        backgroundColor: 'rgba(20, 20, 20, 1)',
+        gridColor: 'rgba(255, 255, 255, 0.04)',
+        hide_top_toolbar: false,
+        hide_legend: false,
+        allow_symbol_change: true,
+        save_image: false,
+        calendar: false,
+        hide_volume: false,
+        support_host: 'https://www.tradingview.com'
+    });
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'tradingview-widget-container';
+    wrapper.style.height = '100%';
+    wrapper.style.width = '100%';
+    const inner = document.createElement('div');
+    inner.className = 'tradingview-widget-container__widget';
+    inner.style.height = '100%';
+    inner.style.width = '100%';
+    wrapper.appendChild(inner);
+    wrapper.appendChild(script);
+    container.appendChild(wrapper);
+}
+
+function switchChart(symbol) {
+    document.querySelectorAll('.chart-ticker-btn').forEach(b => b.classList.remove('chart-ticker-active'));
+    const btn = document.querySelector(`.chart-ticker-btn[data-sym="${symbol}"]`);
+    if (btn) btn.classList.add('chart-ticker-active');
+    tvWidgetLoaded = false;
+    loadTvChart(symbol);
+}
+
+// ── Auto-refresh ─────────────────────────────────────────
+setInterval(() => {
+    fetch('/api/metrics').then(r => r.json()).then(d => {
+        document.querySelector('.timestamp').textContent = d.now;
+    });
+}, 30000);
+</script>
+</body>
+</html>
