@@ -448,13 +448,24 @@ def main():
 
     setup_logging()
 
-    logger.info("Wheelhouse Premium Seller starting")
-    logger.info("Mode: %s", "PAPER" if config.PAPER_TRADING else "LIVE")
+    mode = "PAPER" if config.PAPER_TRADING else "LIVE"
+    banner = f"""
+╔══════════════════════════════════════════════════╗
+║         WHEELHOUSE PREMIUM SELLER                ║
+╠══════════════════════════════════════════════════╣
+║  Mode:        {mode:<35}║
+║  Watchlist:   {', '.join(config.WATCHLIST):<35}║
+║  Positions:   {config.MAX_POSITIONS} max ({config.MAX_POSITIONS_PER_SECTOR} per sector){' ' * 17}║
+║  Delta:       {config.MIN_DELTA:.2f} – {config.MAX_DELTA:.2f}{' ' * 24}║
+║  DTE:         {config.MIN_DTE} – {config.MAX_DTE} days{' ' * 22}║
+║  Min Return:  {config.MIN_PREMIUM_RETURN:.0%}{' ' * 32}║
+║  IV Rank:     {'≥ ' + str(config.MIN_IV_RANK) + '%' if config.IV_RANK_ENABLED else 'disabled':<35}║
+║  Early Close: {'≥ ' + str(int(config.EARLY_CLOSE_PROFIT_PCT * 100)) + '% profit' if config.EARLY_CLOSE_ENABLED else 'disabled':<35}║
+║  Scan:        {config.AGGRESSIVE_SCAN_INTERVAL_MINUTES}min idle / {config.CHILL_SCAN_INTERVAL_MINUTES}min deployed{' ' * 14}║
+╚══════════════════════════════════════════════════╝"""
+    logger.info(banner)
+    logger.info("Mode: %s", mode)
     logger.info("Watchlist: %s", config.WATCHLIST)
-    logger.info("Scan mode: aggressive=%dmin / chill=%dmin (threshold=$%.0f deployed)",
-                 config.AGGRESSIVE_SCAN_INTERVAL_MINUTES,
-                 config.CHILL_SCAN_INTERVAL_MINUTES,
-                 config.COLLATERAL_THRESHOLD)
 
     if not config.API_SECRET or not config.ACCOUNT_ID:
         logger.error("Missing PUBLIC_API_SECRET or PUBLIC_ACCOUNT_ID in environment")
