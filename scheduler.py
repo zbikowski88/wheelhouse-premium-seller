@@ -396,6 +396,20 @@ def run_expiration_check():
         logger.info("Live expiration processing is handled by the broker")
 
 
+EXPIRATION_CHECK_TIME_ET = (17, 0)  # 5:00 PM America/New_York
+
+
+def _expiration_check_due(now_et: datetime, last_run_date: date | None) -> bool:
+    """True once per ET calendar day, at or after EXPIRATION_CHECK_TIME_ET.
+
+    Evaluated against ET explicitly so the check doesn't depend on the host's
+    local timezone (schedule's .at() uses local time, e.g. UTC in containers).
+    """
+    if last_run_date == now_et.date():
+        return False
+    return (now_et.hour, now_et.minute) >= EXPIRATION_CHECK_TIME_ET
+
+
 def _get_collateral_deployed() -> float:
     """Quick check: how much capital is tied up in collateral + equity."""
     if config.PAPER_TRADING:
@@ -476,9 +490,9 @@ def main():
         run_main_scan()
         return
 
-    # Expiration check: daily at 5 PM ET
-    schedule.every().day.at("17:00").do(run_expiration_check)
-    logger.info("Scheduled expiration check: daily at 17:00 ET")
+    # Expiration check: daily at 5 PM ET — driven from the main loop against ET
+    # rather than schedule's .at(), which uses the host's local timezone.
+    logger.info("Scheduled expiration check: daily at %02d:%02d ET", *EXPIRATION_CHECK_TIME_ET)
 
     # Order check: every 30 min
     schedule.every(30).minutes.do(run_order_check)
@@ -487,12 +501,20 @@ def main():
     logger.info("Scheduler running. Press Ctrl+C to stop.")
 
     last_scan_time = 0.0  # epoch — force immediate first scan
+    last_expiration_check: date | None = None
 
     try:
         while True:
             schedule.run_pending()
 
             now_et = datetime.now(ET)
+
+            if _expiration_check_due(now_et, last_expiration_check):
+                last_expiration_check = now_et.date()
+                try:
+                    run_expiration_check()
+                except Exception:
+                    logger.error("Expiration check failed:\n%s", traceback.format_exc())
 
             # Check for manual scan trigger (works even when paused)
             if _check_scan_now() and is_market_hours(now_et):
