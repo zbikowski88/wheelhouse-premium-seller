@@ -87,10 +87,10 @@ DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/...  # optional
 
 ```bash
 # Terminal 1 — Dashboard
-python dashboard/app.py
+python wheelhouse_premium_seller/dashboard/app.py
 
 # Terminal 2 — Bot
-python scheduler.py
+python -m wheelhouse_premium_seller
 
 # Terminal 3 — Voice Assistant (optional, requires wheelhouse-agent)
 wheelhouse jarvis
@@ -157,7 +157,7 @@ All settings live in `config.py`. Key parameters:
 ## Architecture
 
 ```
-wheelhouse_premium_seller/
+wheelhouse_premium_seller/  # Python package (all bot code lives here)
 ├── scheduler.py           # Main loop — orchestrates everything
 ├── config.py              # All settings and thresholds
 ├── public_api.py          # Public.com API wrapper (auth, orders, quotes)
@@ -177,11 +177,13 @@ wheelhouse_premium_seller/
 │   ├── static/style.css   # Dark mode stylesheet
 │   └── templates/
 │       └── index.html     # Dashboard UI
-└── tests/
-    ├── test_utils.py
-    ├── test_portfolio_scanner.py
-    ├── test_paper_trader.py
-    └── test_integration.py
+└── watchlist.json         # Active watchlist
+
+tests/                     # At repo root, next to the package
+├── test_utils.py
+├── test_portfolio_scanner.py
+├── test_paper_trader.py
+└── test_integration.py
 ```
 
 ### Data Flow
